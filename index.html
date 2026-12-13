@@ -1,0 +1,104 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Fanastasis · 探索地图</title>
+<link rel="stylesheet" href="style.css">
+<body>
+<aside>
+  <div class="brand"><button data-home class="wordmark" title="返回首页"><img src="previews/crystal.webp" alt="">FANASTASIS</button><button id="shut" title="收起" data-icon="X"></button></div>
+  <div class="search"><i data-icon="Search"></i><input id="query" aria-label="搜索" placeholder="搜索地图、人物、物品…" autocomplete="off"><button id="clear" title="清空搜索" data-icon="X" hidden></button><button id="filters" title="筛选搜索" data-icon="SlidersHorizontal" aria-expanded="false"></button></div>
+  <nav>
+    <button data-tab="layers"><i data-icon="Layers"></i>标记</button>
+    <button data-tab="areas"><i data-icon="Map"></i>区域</button>
+    <button data-tab="people"><i data-icon="UserRound"></i>人物</button>
+    <button data-tab="items"><i data-icon="PackageOpen"></i>物品</button>
+  </nav>
+  <div id="refine" hidden>
+    <select id="scope" aria-label="筛选区域"></select>
+    <select id="kind" aria-label="筛选类型"></select>
+    <button id="reset" title="重置筛选" data-icon="RotateCcw"></button>
+  </div>
+  <section id="list"></section>
+  <footer><i data-icon="BookOpen"></i> Fanastasis 非官方攻略 <a href="lucide-LICENSE.txt" target="_blank" rel="noopener">Lucide 图标许可</a></footer>
+</aside>
+<main>
+  <header>
+    <button id="panel" title="切换侧栏" data-icon="PanelLeft"></button>
+    <button id="previous" title="返回上一页" data-icon="ArrowLeft" hidden></button>
+    <button id="home" data-home title="返回首页" data-icon="Compass"></button>
+    <button id="crumb"></button>
+    <button id="atlas" title="区域大地图" data-icon="Map"></button>
+    <div class="home-nav">
+      <button data-home class="wordmark"><img src="previews/crystal.webp" alt="">FANASTASIS<span>中文攻略</span></button>
+      <button data-home class="start" aria-current="page"><i data-icon="Compass"></i>首页</button>
+      <button data-library="layers"><i data-icon="Layers"></i>地图标记</button>
+      <button data-library="people"><i data-icon="UserRound"></i>人物图鉴</button>
+      <button data-library="items"><i data-icon="PackageOpen"></i>物品图鉴</button>
+      <button data-library="areas" class="global-search" title="全站搜索"><i data-icon="Search"></i>搜索地图、人物、物品…</button>
+    </div>
+    <button id="full" title="全屏" data-icon="Maximize"></button>
+  </header>
+  <section id="hub" hidden>
+    <div class="index-switch">
+      <button data-index="hall"><i data-icon="Waypoints"></i>牢狱之间</button>
+      <button data-index="regions"><i data-icon="Map"></i>区域大地图 <span class="area-count"></span></button>
+    </div>
+    <h2 class="directory-heading"><i data-icon="Map"></i>区域大地图 <span class="area-count"></span></h2>
+    <label class="search"><i data-icon="Search"></i><input type="search" id="dest-query" placeholder="搜索区域、石碑或地图编号" aria-label="搜索区域和传送目的地"></label>
+    <div class="directory">
+      <div class="directory-tabs">
+        <button data-scope="all">全部区域</button>
+        <button data-scope="remote">无传送阵</button>
+        <button data-scope="recent">最近浏览</button>
+      </div>
+      <div id="region-list"></div>
+    </div>
+    <div class="travel">
+      <div class="dest-bar">
+        <h2><i data-icon="Waypoints"></i>牢狱之间</h2>
+        <small id="total" aria-live="polite"></small>
+        <div class="dest-mode" role="group" aria-label="传送目标">
+          <button data-target="region"><i data-icon="Map"></i>区域大地图</button>
+          <button data-target="room"><i data-icon="MapPin"></i>传送落点</button>
+        </div>
+        <button data-mode="tiles" title="目的地缩略图" data-icon="Grid2X2"></button>
+        <button data-mode="hall" title="传送阵布局" data-icon="Waypoints" hidden></button>
+      </div>
+      <div id="hall">
+        <div id="floor">
+          <div class="party">
+            <h1>FANASTASIS</h1>
+            <div class="subtitle">探索地图</div>
+            <button class="gate" data-map="518" title="查看牢狱之间完整地图 #518"><i data-icon="MapPinned"></i>牢狱之间 <i data-icon="ArrowRight"></i></button>
+          </div>
+          <div id="pads"></div>
+          <div id="pad-info" hidden></div>
+        </div>
+      </div>
+      <div id="destinations" hidden></div>
+    </div>
+  </section>
+  <div id="stage">
+    <div id="world"><img id="sheet" draggable="false" alt=""><svg id="paths"></svg><svg id="trail"></svg></div>
+    <div id="pins"></div>
+    <div id="arrival" hidden><i data-icon="MapPin"></i></div>
+    <div id="overview" hidden></div>
+    <div id="north">N<i data-icon="Navigation"></i></div>
+    <div id="tools">
+      <button id="plus" title="放大" data-icon="Plus"></button><button id="minus" title="缩小" data-icon="Minus"></button>
+      <button id="fit" title="适应窗口" data-icon="Scan"></button>
+      <button id="visible" title="切换标记" data-icon="Eye"></button>
+    </div>
+    <div id="mini"><img alt="" draggable="false"><b></b></div>
+    <div id="status"><i data-icon="Crosshair"></i><span id="coord"></span><span id="zoom"></span></div>
+    <article hidden></article>
+  </div>
+</main>
+<script src="index-data.js"></script>
+<script src="signs.js"></script>
+<script src="routes.js"></script>
+<script src="region.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
