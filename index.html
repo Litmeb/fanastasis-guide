@@ -4,6 +4,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Fanastasis · 探索地图</title>
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="endings.css">
 <body>
 <aside>
   <div class="brand"><button data-home class="wordmark" title="返回首页"><img src="previews/crystal.webp" alt="">FANASTASIS</button><button id="shut" title="收起" data-icon="X"></button></div>
@@ -29,16 +30,26 @@
     <button id="home" data-home title="返回首页" data-icon="Compass"></button>
     <button id="crumb"></button>
     <button id="atlas" title="区域大地图" data-icon="Map"></button>
+    <button id="story" data-ending="all" title="结局攻略" data-icon="BookOpen"></button>
     <div class="home-nav">
       <button data-home class="wordmark"><img src="previews/crystal.webp" alt="">FANASTASIS<span>中文攻略</span></button>
       <button data-home class="start" aria-current="page"><i data-icon="Compass"></i>首页</button>
       <button data-library="layers"><i data-icon="Layers"></i>地图标记</button>
       <button data-library="people"><i data-icon="UserRound"></i>人物图鉴</button>
       <button data-library="items"><i data-icon="PackageOpen"></i>物品图鉴</button>
+      <button data-ending="all" title="结局攻略"><i data-icon="BookOpen"></i><span>结局攻略</span></button>
       <button data-library="areas" class="global-search" title="全站搜索"><i data-icon="Search"></i>搜索地图、人物、物品…</button>
     </div>
     <button id="full" title="全屏" data-icon="Maximize"></button>
   </header>
+  <section id="endings" hidden aria-label="结局攻略">
+    <div class="story-nav">
+      <button id="story-return" title="返回上一页"><i data-icon="ArrowLeft"></i>返回</button>
+      <select aria-label="结局章节"></select>
+      <div id="chapters"></div>
+    </div>
+    <div id="story-scroll" tabindex="0"><div id="story-page"></div></div>
+  </section>
   <section id="hub" hidden>
     <div class="index-switch">
       <button data-index="hall"><i data-icon="Waypoints"></i>牢狱之间</button>
@@ -99,6 +110,7 @@
 <script src="signs.js"></script>
 <script src="routes.js"></script>
 <script src="region.js"></script>
+<script src="endings.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

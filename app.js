@@ -7,6 +7,7 @@ const types={
   key:['钥匙','KeyRound','#ffcf64'],switch:['机关','Settings','#86c9ff'],
   warp:['传送结界','Sparkles','#52e2dc'],gem:['传送宝石','Gem','#ff778b'],
   person:['人物','UserRound','#92d594'],memory:['过去记忆','Ghost','#ef9cdd'],
+  ending:['结局事件','BookOpen','#ffaac2'],
   trap:['陷阱','TriangleAlert','#ff906d'],clue:['线索','ScrollText','#bce6bc'],
   item:['物品与装备','PackageOpen','#efcc8b'],exit:['地图出口','MoveUpRight','#bfd1df'],
   passage:['暗道与跳落','Footprints','#62efd5'],drop:['随机敌群掉落','PackageOpen','#cbb3a3'],
@@ -20,6 +21,7 @@ const groupBy=(arr,key)=>arr.reduce((o,x)=>{(o[key(x)]??=[]).push(x);return o},{
 const groups=groupBy(publicMaps,m=>m.group),local=groupBy(all,p=>p.m);
 const areas=[...new Set(publicMaps.map(m=>m.group))];
 const byItem=groupBy(all.filter(p=>p.ref),p=>p.ref),byWho=groupBy(all.filter(p=>p.who),p=>p.who);
+prepareEndings();
 const categories=groupBy(Object.keys(catalog),ref=>catalog[ref].kind+' · '+catalog[ref].group);
 const recipes=Object.keys(catalog).filter(k=>catalog[k].recipe),usedIn={},itemHistory=[];
 for(const k of recipes){
@@ -43,7 +45,8 @@ function exitKey(p){
 const sameExit=(a,b)=>a.type==='exit'&&b.type==='exit'&&exitKey(a)===exitKey(b);
 const sprite=ref=>`<i class="item-art" style="background-position:${-24*(catalog[ref].icon%16)}px ${-24*Math.floor(catalog[ref].icon/16)}px"></i>`;
 const face=name=>portraits[name]==null?badge('person'):`<i class="portrait" style="background-position:0 ${-40*portraits[name]}px"></i>`;
-const row=p=>`<button class="row" data-point="${p.id}">${p.ref?sprite(p.ref):badge(p.type)}<strong>${esc(p.name)}${p.type==='exit'&&maps[p.to[0][0]].blocks?' #'+exitKey(p):''}<small>${esc(loc(p))}${p.source?' · '+esc(p.source):''}</small></strong>${icon('ChevronRight')}</button>`;
+const pointLabel=p=>p.type==='exit'?`${p.name} #${exitKey(p)}`:p.name;
+const row=p=>`<button class="row" data-point="${p.id}">${p.ref?sprite(p.ref):badge(p.type)}<strong>${esc(pointLabel(p))}<small>${esc(loc(p))}${p.source?' · '+esc(p.source):''}</small></strong>${icon('ChevronRight')}</button>`;
 const section=(label,body)=>body?`<div class="title">${esc(label)}</div>${body}`:'';
 const rows=(label,arr)=>section(label,arr.map(row).join(''));
 const spot=(m,x,y)=>({m,x,y,name:'地图坐标',type:'spot'});
@@ -95,9 +98,12 @@ function rememberVisit(record){
   if(i>=0)recent.splice(i,1);
   recent.unshift(record);recent.length=Math.min(20,recent.length);
 }
-function travelTo({m,t}){
+function travelTo({t}){
   if(target==='room')return jump(t);
-  openRegion(m.group,false,{current:roomKey(...t),landing:t});
+  travelRegion(t);
+}
+function travelRegion(t){
+  openRegion(maps[t[0]].group,false,{current:roomKey(...t),landing:t});
 }
 for(const b of hub.querySelectorAll('[data-scope]'))b.onclick=()=>{
   areaFilter=b.dataset.scope;renderDirectory();
@@ -289,7 +295,7 @@ function library(q){
     const c=catalog[entry],places=byItem[entry]||[];
     const fixed=places.filter(p=>p.type!=='drop'),random=places.filter(p=>p.type==='drop');
     return back(itemHistory.length?catalog[itemHistory.at(-1)].name:folder||'物品检索')+`<div class="row">${sprite(entry)}<strong>${esc(c.name)}<small>${esc(c.kind+' · '+c.group)}</small></strong></div><p>${esc(c.description)}</p>`+
-      recipeInfo(c.recipe)+rows(`获取地点 · ${fixed.length}`,fixed)+
+      storyRelated(fixed)+recipeInfo(c.recipe)+rows(`获取地点 · ${fixed.length}`,fixed)+
       rows('对应的门与机关',all.filter(p=>related(p,entry)))+
       section('可制作或解锁',usedIn[entry]?.map(k=>itemRow(k)).join(''))+
       rows(`随机敌群 · ${random.length} 处`,random);
@@ -334,6 +340,7 @@ function results(q){
     section('制作配方',crafted.slice(0,limit).map(k=>itemRow(k,catalog[k].recipe.kind)).join(''))+
     rows(`人物 · ${people.length}`,people.slice(0,limit))+rows(`记忆地点 · ${mem.length}`,mem.slice(0,limit))+
     rows(`标记 · ${rest.length}`,rest.slice(0,limit))+
+    (q&&!id&&!scope.value&&!kind.value?storyResults(q):'')+
     ([people,mem,rest,places,crafted].some(a=>a.length>limit)?'<button class="row" data-more>更多结果</button>':'');
 }
 function sidebar(){
@@ -364,8 +371,8 @@ function sidebar(){
   }
 }
 function openPanel(show=true){
-  document.body.classList.toggle('drawer',(compactSidebar.matches||!hub.hidden)&&show);
-  if(hub.hidden||show)document.body.classList.toggle('collapsed',!compactSidebar.matches&&!show);
+  document.body.classList.toggle('drawer',(compactSidebar.matches||!hub.hidden||!!storyId)&&show);
+  if(!storyId&&hub.hidden||show)document.body.classList.toggle('collapsed',!compactSidebar.matches&&!show);
   if(show&&!restoring)revealRoom();
 }
 for(const b of document.querySelectorAll('[data-library]'))b.onclick=()=>{
@@ -470,7 +477,7 @@ function markers(){
   $('#paths').innerHTML=passagePaths(items)+items.filter(p=>p.zone).map(p=>
     `<path class="zone ${selection===p?'lit':''}" style="color:${types[p.type][2]}" d="${p.zone.map(i=>`M${i%map.w} ${Math.floor(i/map.w)}h1v1h-1Z`).join('')}"/>`).join('');
   if(selection?.type==='spot'&&selection.m===map.id)items.push(selection);
-  items.sort((a,b)=>a===selection?-1:b===selection?1:layers.indexOf(a.type)-layers.indexOf(b.type));
+  items.sort((a,b)=>a===selection?-1:b===selection?1:Number(!!b.border)-Number(!!a.border)||layers.indexOf(a.type)-layers.indexOf(b.type));
   clusters=[];
   for(const p of items){
     const near=clusters.find(group=>group.some(q=>
@@ -480,7 +487,8 @@ function markers(){
   }
   pins.innerHTML=clusters.map((group,i)=>{
     const p=group[0],same=group.every(q=>sameExit(p,q));
-    return `<button class="pin ${p.type} ${p===selection?'chosen':''}" data-cluster="${i}" data-x="${p.x}" data-y="${p.y}" aria-label="${esc(p.name)}" style="--tone:${types[p.type][2]}">${icon(types[p.type][1])}${group.length>1&&!same?`<sup>${group.length}</sup>`:''}</button>`;
+    const labels=[...new Set([pointLabel(p),...group.filter(q=>q.type==='exit').map(pointLabel)])];
+    return `<button class="pin ${p.type} ${p===selection?'chosen':''}" data-cluster="${i}" data-x="${p.x}" data-y="${p.y}" aria-label="${esc(labels.join(' · '))}" style="--tone:${types[p.type][2]}">${icon(types[p.type][1])}${group.length>1&&!same?`<sup>${group.length}</sup>`:''}</button>`;
   }).join('');
   draw();
 }
@@ -563,7 +571,7 @@ function jump([id,x,y]){
   load(id,partAt(maps[id],x,y)?.part,{x,y});
 }
 function visit(p,keep=false){
-  if(p.type==='exit'&&p.to.length===1)return jump(p.to[0]);
+  if(p.type==='exit'&&p.to.length===1&&!(p.hint&&storyTags.has(p)))return jump(p.to[0]);
   detail(p,keep);
 }
 function detail(p,keep=false){
@@ -579,13 +587,14 @@ function detail(p,keep=false){
   if(p.type==='hidden'&&!p.hint)body+=`<p>${p.face&&!p.except?'面向'+p.face+'方，':''}调查此处的隐藏入口${p.to?'，进入相连地图':'，检查附近墙面或地面'}。</p>`;
   if(p.type==='switch'&&p.action)body+=`<p>${p.face?(p.except?'避开朝'+p.face+'的方向':'面向'+p.face+'方')+'，':''}${esc(p.action)}</p>`;
   if(p.hint)body+=section(p.type==='clue'?'线索':'调查提示',`<p>${esc(p.hint)}</p>`);
+  if(storyTags.has(p))body+=storyRelated([p]);
   if(p.walk)body+=`<div class="walk">${p.walk.match(/.{1,5}/g).map(part=>`<span>${[...part].map(d=>({U:'↑',D:'↓',L:'←',R:'→'})[d]).join(' ')}</span>`).join('')}</div>`;
   if(p.type==='trap'&&!p.hint)body+=`<p>${p.activated?'关联机关会启动陷阱。':p.unlock?'先解除对应机关再通过。':'未找到直接关联的解除开关，经过时注意避让。'}</p>`;
   if(p.keys)for(const name of p.keys)body+=rows('所需钥匙 · 获取地点',all.filter(q=>q.name===name&&q.type==='key'));
   if(p.requires)body+=rows('所需物品 · 获取地点',byItem[p.requires]||[]);
   if(p.materials)body+=section('所需物品',p.materials.map(k=>itemRow(k)).join(''));
-  if(p.ref)body+=rows('对应的门与机关',all.filter(q=>related(q,p.ref)));
   if(p.unlock)body+=rows(p.any?'解除方式 · 任选其一':p.reverse?'另一侧的门锁':p.activated?'启动陷阱的机关':p.type==='trap'?'解除机关':p.unlock.some(id=>points[id].type==='clue')?'相关线索':'关联条件 · '+p.unlock.length,p.unlock.map(i=>points[i]));
+  if(p.ref)body+=rows('对应的门与机关',all.filter(q=>related(q,p.ref)));
   if(p.starts)body+=rows('同时触发',p.starts.map(i=>points[i]));
   if(p.startedBy)body+=rows('触发位置',p.startedBy.map(i=>points[i]));
   if(p.alternatives)body+=rows('其他解除方式',p.alternatives.map(i=>points[i]));
@@ -602,7 +611,9 @@ function detail(p,keep=false){
   }
   if(p.ref)body+=`<p>${esc(catalog[p.ref].description||'')}</p><button class="row" data-item="${p.ref}">${sprite(p.ref)}物品图鉴 · ${byItem[p.ref].length} 处来源${icon('ChevronRight')}</button>`;
   if(p.type!=='warp'&&!p.hubWarp&&!p.automatic)body+=`<button class="row route-link" data-route>${icon('Route')}从最近传送点出发</button>`;
-  show(p.name,body,p.type);keep?keepView(p):focus(p);
+  show(p.name,body,p.type);
+  if(!keep)focus(p);
+  if(keep||storyTags.has(p))keepView(p);
 }
 function route(){
   journey=findRoute(selection);leg=0;
@@ -628,10 +639,13 @@ function drawLeg(){
   scale=Math.min(44,(stage.clientWidth-(mobile()?25:390))/(maxX-minX+4),(stage.clientHeight-(mobile()?card.offsetHeight:60))/(maxY-minY+4));
   scale=Math.max(2,scale);centered((minX+maxX)/2,(minY+maxY)/2);markers();
 }
+$('.story-nav select').onchange=e=>openEnding(e.target.value);
 document.addEventListener('click',ev=>{
   const b=ev.target.closest('button');if(!b)return;
   const d=b.dataset;
   if('home'in d)home();
+  else if('ending'in d)openEnding(d.ending);
+  else if('storyPoint'in d)detail(points[d.storyPoint]);
   else if('point'in d)visit(points[d.point],!!b.closest('.nearby'));
   else if('region'in d)openRegion(+d.region,d.grid==='1',directory.contains(b)?{}:null);
   else if('category'in d)setTab('items',d.category);
@@ -715,6 +729,7 @@ stage.onpointercancel=stage.onpointerup=e=>{
   const [u,v]=coords(e),x=Math.floor((u-ox)/scale),y=Math.floor((v-oy)/scale);
   if(x>=0&&x<map.w&&y>=0&&y<map.h&&(!activePart||containsTile(activePart,x,y))){
     const hit=visible&&(local[map.id]||[]).find(p=>enabled.has(p.type)&&(p.zone||p.cells)?.includes(y*map.w+x));
+    if(hit?.border)return jump(borderTarget(hit,x,y));
     detail(hit||spot(map.id,x,y),true);
   }
 };
@@ -738,7 +753,7 @@ function snapshot(){
   return {depth,tab,folder,entry,itemHistory:[...itemHistory],areaScroll,limit,query:query.value,scope:scope.value,kind:kind.value,
     refine:!refine.hidden,list:list.scrollTop,drawer:document.body.classList.contains('drawer'),
     hub:travel.scrollTop,directory:directory.scrollTop,dest:destQuery.value,mode,target,indexView,areaFilter,
-    region:region?{...areaViews.get(region)}:null,grid,camera};
+    storyScroll:$('#story-scroll').scrollTop,region:region?{...areaViews.get(region)}:null,grid,camera};
 }
 function navigate(key,force=false){
   if(restoring)return;
@@ -749,11 +764,18 @@ function navigate(key,force=false){
   history.replaceState(state,'');
   history.pushState({depth:++depth},'','#'+key);
 }
-function present(){
+function present(chapterId=null){
+  storyId=chapterId;
   const isHome=!map&&!region;
   document.body.classList.toggle('homepage',isHome);
+  document.body.classList.toggle('reading',!!storyId);
+  $('#endings').hidden=!storyId;
+  for(const b of document.querySelectorAll('.home-nav .start,.home-nav [data-ending]')){
+    if(b.hasAttribute('data-ending')===!!storyId)b.setAttribute('aria-current','page');
+    else b.removeAttribute('aria-current');
+  }
   document.body.classList.remove('drawer');
-  stage.hidden=isHome;hub.hidden=!isHome;overview.hidden=!region;
+  stage.hidden=isHome;hub.hidden=!isHome||!!storyId;overview.hidden=!region;
   if(!region){overview.replaceChildren();overview.camera=null}
   stage.classList.toggle('overview-mode',!!region);
   $('#home').hidden=isHome;$('#previous').hidden=isHome&&!depth;$('#atlas').hidden=!map;
@@ -791,6 +813,7 @@ function back(){
   else home();
 }
 $('#previous').onclick=back;
+$('#story-return').onclick=back;
 document.onkeydown=e=>{
   if(e.key!=='Escape')return;
   if(document.body.classList.contains('drawer'))openPanel(false);
@@ -798,7 +821,7 @@ document.onkeydown=e=>{
     const el=$('#pads .choosing');hideInfo();el.focus();
   }
   else if(!card.hidden)close();
-  else if(region||map)back();
+  else if(region||map||storyId)back();
 };
 function loadHash(){
   restoring=true;
@@ -806,13 +829,15 @@ function loadHash(){
   const s=history.state?visits.get(depth)||history.state:{};
   const [,n,i]=location.hash.match(/^#(\d+)(?:\.(\d+))?$/)||[];
   const g=+location.hash.match(/^#area-(\d+)$/)?.[1];
+  const story=location.hash.match(/^#endings(?:-([a-z]+))?$/);
   const m=maps[+n===941?207:n];
   resetSearch();
   tab=s.tab||(m?'layers':'areas');folder='folder' in s?s.folder:groups[g]?g:null;
   entry=s.entry||null;itemHistory.splice(0,itemHistory.length,...s.itemHistory||[]);
   areaScroll=s.areaScroll||0;limit=s.limit||60;
   query.value=s.query||'';scope.value=s.scope||'';kind.value=s.kind||'';refine.hidden=!s.refine;
-  if(groups[g])openRegion(g,s.grid,s.region);
+  if(story&&Object.hasOwn(storyIndex,story[1]||'all'))openEnding(story[1]||'all',s.storyScroll);
+  else if(groups[g])openRegion(g,s.grid,s.region);
   else if(m){
     load(m.id,+i||0);
     if(+n===941||+n===460&&+i!==activePart.part)history.replaceState(s,'','#'+(activePart?.key||m.id));
@@ -828,7 +853,7 @@ function loadHash(){
     indexView=s.indexView||'hall';areaFilter=s.areaFilter||'all';home();
     travel.scrollTop=s.hub||0;directory.scrollTop=s.directory||0;
   }
-  if(s.drawer&&(!hub.hidden||compactSidebar.matches))openPanel();
+  if(s.drawer&&(!hub.hidden||storyId||compactSidebar.matches))openPanel();
   list.scrollTop=s.list||0;
   restoring=false;
 }

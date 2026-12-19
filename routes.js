@@ -1,3 +1,7 @@
+function borderTarget(p,x,y){
+  const [id,u,v]=p.to[0];
+  return [id,u+x-p.x,v+y-p.y];
+}
 function navigation({maps,points}){
   const exits=new Map(),features=new Map(),jumps=new Map(),starts=new Map(),docks=new Map();
   const layers=Object.values(maps),decode=grid=>Uint8Array.from(atob(grid),c=>c.charCodeAt(0));
@@ -30,7 +34,9 @@ function navigation({maps,points}){
     const m=maps[p.m],i=at(p);
     if(p.type==='warp'||p.hubWarp)starts.set(i,p);
     if(p.dock)docks.set(cell(m,p.x,p.y),p);
-    if(p.to)exits.set(i,{links:p.to,manual:p.manual||p.cleared,touch:p.touch,dive:p.dive});
+    if(p.border){
+      for(const k of p.zone)exits.set(m.offset+k,{links:[borderTarget(p,k%m.w,Math.floor(k/m.w))]});
+    }else if(p.to&&!p.thaw)exits.set(i,{links:p.to,manual:p.manual||p.cleared,touch:p.touch,dive:p.dive});
     if(p.from){
       const j=cell(m,...p.from);
       if(!jumps.has(j))jumps.set(j,[]);
@@ -42,7 +48,7 @@ function navigation({maps,points}){
         jumps.get(k).push({point:p,end:j});
       }
     }else if(p.via||p.type==='trap'||p.type==='hidden'||p.type==='door'||p.portal||p.pushDir)features.set(i,p);
-    for(const n of p.zone||p.cells||[])features.set(m.offset+n,p);
+    if(!p.border)for(const n of p.zone||p.cells||[])features.set(m.offset+n,p);
   }
   // Search forward once from every unlocked arrival. Reversing routes from
   // the target would turn drops and automatic transfers into two-way links.
@@ -97,6 +103,13 @@ function navigation({maps,points}){
           continue;
         }
         if(m.sailing&&docks.has(j)&&pass[k])visit(m.sailing.offset+tile,i,docks.get(j));
+        // Touching the crystal changes sheets without stepping onto it.
+        const crystal=features.get(j);
+        if(crystal?.thaw){
+          const dest=maps[crystal.to[0][0]];
+          if((dest.pass??=decode(dest.grid))[k])visit(cell(dest,x,y),i,crystal);
+          continue;
+        }
         if(parent[j])continue;
         const next=exits.get(j);
         const interact=next&&(next.manual||next.touch);
@@ -133,7 +146,7 @@ function navigation({maps,points}){
     for(const i of path.reverse()){
       const a=layers[world[i]],n=i-a.offset,move=transitions.get(i);
       const mode=a.aboard?'乘船':a===maps[a.id].submerged?'水下':'步行';
-      if(!legs.length||move===true)legs.push({m:a.id,steps:[],modes:[]});
+      if(!legs.length||move===true||move?.thaw)legs.push({m:a.id,steps:[],modes:[]});
       if(legs.at(-1).modes.at(-1)!==mode)legs.at(-1).modes.push(mode);
       if(move&&move!==true)stops.add(move);
       legs.at(-1).steps.push({m:a.id,x:n%a.w,y:Math.floor(n/a.w)});

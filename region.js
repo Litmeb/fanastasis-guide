@@ -206,6 +206,121 @@ function layoutRegion(rooms,local,focus=0){
   return {placed,edges,entrances,w:right-left,h:bottom-top};
 }
 
+// Merge only contiguous tiles leading to the same set of destination rooms.
+// Keep disconnected doors separate even if they go to the same area.
+function regionExits(placed,local,maps){
+  const exits=[];
+  for(const room of placed){
+    const tiles=new Map();
+    for(const p of local[room.id]||[]){
+      if(!p.to||!containsTile(room,p.x,p.y))continue;
+      const targets=p.to.filter(([id])=>maps[id].group!==room.source.group);
+      if(!targets.length)continue;
+      const key=p.type+':'+targets.map(([id,x,y])=>partAt(maps[id],x,y)?.key||id).join(',');
+      if(!tiles.has(key))tiles.set(key,new Set());
+      tiles.get(key).add({p,targets});
+    }
+    for(const cells of tiles.values())for(const first of cells){
+      const run=[first];
+      cells.delete(first);
+      for(const {p} of run)for(const t of cells){
+        if(Math.abs(t.p.x-p.x)+Math.abs(t.p.y-p.y)!==1)continue;
+        cells.delete(t);run.push(t);
+      }
+      run.sort((a,b)=>a.p.y-b.p.y||a.p.x-b.p.x);
+      const {p,targets}=run[Math.floor((run.length-1)/2)];
+      exits.push({room,p,targets,x:room.x+p.x-room.l+.5,y:room.y+p.y-room.t+.5});
+    }
+  }
+  return exits;
+}
+
+function exitLayer(surface,exits,icon,esc){
+  const layer=document.createElement('div'),menu=document.createElement('div');
+  layer.className='region-exits';
+  menu.className='exit-menu';menu.hidden=true;
+  surface.append(layer,menu);
+  let groups=[],origin,labels=[],sizes=[];
+  function closeMenu(){
+    menu.hidden=true;
+    origin?.setAttribute('aria-expanded','false');
+  }
+  function paint(z){
+    closeMenu();
+    groups=[];
+    for(const entry of exits){
+      const x=entry.x*z,y=entry.y*z;
+      let group=groups.find(g=>Math.abs(g.x-x)<31&&Math.abs(g.y-y)<31);
+      if(!group)groups.push(group={x,y,options:[]});
+      for(const t of entry.targets)group.options.push({...entry,t});
+    }
+    layer.innerHTML=groups.map(({x,y,options},i)=>{
+      const areas=[...new Set(options.map(({t})=>maps[t[0]].area))];
+      const label=areas.length===1?areas[0]:`${areas.length} 个区域`;
+      const title=areas.join('、');
+      const warp=options.every(({p})=>p.type==='warp'||p.hubWarp);
+      return `<button class="area-exit${warp?' return-warp':''}" style="left:${x}px;top:${y}px" data-cross="${i}" title="通往 ${esc(title)}" aria-label="通往 ${esc(title)}" ${options.length>1?'aria-expanded="false"':''}>${icon(warp?'Sparkles':'MoveUpRight')}<span>${esc(label)}</span>${options.length>1?`<sup>${options.length}</sup>`:''}</button>`;
+    }).join('');
+    labels=[...layer.children].map(b=>b.querySelector('span'));
+    sizes=labels.map(el=>el.offsetWidth);
+  }
+  function arrange(ox,oy,width,height){
+    const taken=groups.map(({x,y})=>[x-16,y-16,x+16,y+16]);
+    const surfaceRect=surface.getBoundingClientRect();
+    const tools=surface.querySelector('.region-tools').getBoundingClientRect();
+    taken.push([tools.left-surfaceRect.left-ox,tools.top-surfaceRect.top-oy,width-ox,surfaceRect.height-oy]);
+    for(const el of surface.querySelectorAll('.region-room span,.region-landing')){
+      const r=el.getBoundingClientRect();
+      if(!r.width)continue;
+      const l=r.left-surfaceRect.left-ox,t=r.top-surfaceRect.top-oy;
+      taken.push([l,t,l+r.width,t+r.height]);
+    }
+    groups.forEach(({x,y},i)=>{
+      const w=sizes[i];
+      const gap=groups[i].options.length>1?21:16;
+      const offset=Math.min(width-ox-x-w-4,Math.max(4-ox-x,-w/2));
+      const candidates=[[gap,-11],[-w-16,-11],[offset,16],[offset,-39]];
+      const label=labels[i];
+      label.className='compact';
+      label.style.left=`calc(50% + ${offset}px)`;label.style.top=oy+y<42?'calc(50% + 16px)':'calc(50% - 39px)';
+      if(x+ox<0||y+oy<0||x+ox>width||y+oy>height)return;
+      for(const [u,v] of candidates){
+        const l=x+u,t=y+v;
+        if(l+ox<3||l+ox+w>width-3||t+oy<3||t+oy+23>height-3)continue;
+        if(taken.some(([a,b,c,d])=>l<c&&l+w>a&&t<d&&t+23>b))continue;
+        taken.push([l-2,t-2,l+w+2,t+25]);
+        label.className='';
+        label.style.left=`calc(50% + ${u}px)`;label.style.top=`calc(50% + ${v}px)`;
+        return;
+      }
+    });
+  }
+  function choose(button){
+    if(button===origin&&!menu.hidden){closeMenu();return}
+    closeMenu();
+    const {options}=groups[button.dataset.cross];
+    if(options.length===1)return travelRegion(options[0].t);
+    origin=button;
+    origin.setAttribute('aria-expanded','true');
+    menu.innerHTML=options.map(({room,p,t})=>{
+      const m=maps[t[0]];
+      return `<button class="row" data-landing="${t}">${icon('MoveUpRight')}<strong>${esc(m.area)}<small>${esc(m.name)} #${roomKey(...t)} · 来自 #${room.key} (${p.x}, ${p.y})</small></strong></button>`;
+    }).join('');
+    menu.hidden=false;menu.scrollTop=0;
+    const rect=button.getBoundingClientRect(),bounds=surface.getBoundingClientRect();
+    const left=rect.left-bounds.left,top=rect.top-bounds.top;
+    menu.style.left=Math.max(8,Math.min(left,bounds.width-menu.offsetWidth-8))+'px';
+    menu.style.top=Math.max(8,top+38+menu.offsetHeight<bounds.height?top+38:top-menu.offsetHeight-8)+'px';
+    menu.firstElementChild.focus({preventScroll:true});
+  }
+  surface.addEventListener('keydown',e=>{
+    if(e.key==='Escape'&&!menu.hidden){
+      e.stopPropagation();closeMenu();origin.focus({preventScroll:true});
+    }
+  });
+  return {layer,paint,arrange,choose,closeMenu};
+}
+
 const regionCache=new WeakMap();
 function regionView(view,rooms,local,current,icon,esc,focus=0,saved={}){
   if(!regionCache.has(rooms))regionCache.set(rooms,new Map());
@@ -220,7 +335,10 @@ function regionView(view,rooms,local,current,icon,esc,focus=0,saved={}){
       picker.add(new Option(`#${m.id} ${m.name} · ${entrances.get(m.id).size} 间`,m.id));
     }
     picker.value=String(focus);
-    picker.onchange=()=>regionView(view,rooms,local,current,icon,esc,+picker.value,{lines:view.camera().lines,landing:saved.landing});
+    picker.onchange=()=>{
+      const {lines,exits}=view.camera();
+      regionView(view,rooms,local,current,icon,esc,+picker.value,{lines,exits,landing:saved.landing});
+    };
   }
   view.querySelector('.region-surface')?.remove();
   const surface=document.createElement('div');
@@ -258,7 +376,7 @@ function regionView(view,rooms,local,current,icon,esc,focus=0,saved={}){
       const left=(room.x+u-room.l+.5)/w*100,top=(room.y+v-room.t+.5)/h*100;
       world.insertAdjacentHTML('beforeend',`<i class="region-landing" style="left:${left}%;top:${top}%">${icon('MapPin')}</i>`);
     }
-    surface.querySelector('[data-tool="LocateFixed"]').title='定位传送点所在房间';
+    surface.querySelector('[data-tool="LocateFixed"]').title='定位落点所在房间';
   }
   const baseLines=world.querySelector('svg'),litLines=baseLines.cloneNode(false);
   litLines.classList.add('lit-lines');
@@ -291,6 +409,11 @@ function regionView(view,rooms,local,current,icon,esc,focus=0,saved={}){
     el.onfocus=()=>{if(el.matches(':focus-visible'))highlight(el.dataset.key)};
     el.onpointerleave=el.onblur=e=>highlight(e.relatedTarget?.dataset?.key);
   }
+  const crossings=regionExits(placed,local,maps);
+  const pins=exitLayer(surface,crossings,icon,esc);
+  pins.layer.hidden=saved.exits===false;
+  if(crossings.length)surface.querySelector('.region-tools').insertAdjacentHTML('beforeend',
+    `<button title="跨区出口" aria-label="跨区出口" aria-pressed="${!pins.layer.hidden}" data-tool="Exits">${icon('MoveUpRight')}</button>`);
   let x,y,z,min,layoutZoom,idle,frame;
   const images=[...world.querySelectorAll('img')];
   const visible=m=>x+(m.x+m.w)*z>0&&y+(m.y+m.h)*z>0&&x+m.x*z<width&&y+m.y*z<height;
@@ -332,16 +455,21 @@ function regionView(view,rooms,local,current,icon,esc,focus=0,saved={}){
   function render(settled){
     frame=null;
     if(!surface.isConnected)return;
-    if(settled&&layoutZoom!==z){
+    const resized=layoutZoom!==z;
+    if(settled&&resized){
       layoutZoom=z;
       world.style.width=w*z+'px';world.style.height=h*z+'px';
       marker.setAttribute('r',Math.min(.65,Math.max(2.2,Math.min(5,z*.45))/z));
       marker.setAttribute('stroke-width',Math.min(.2,1.3/z));
+      if(!pins.layer.hidden)pins.paint(z);
     }
     world.style.transform=`translate(${x}px,${y}px) scale(${z/layoutZoom})`;
+    pins.layer.style.transform=world.style.transform;
+    if(settled&&!pins.layer.hidden)pins.arrange(x,y,width,height);
     placed.forEach((m,i)=>{if(z<10||!visible(m))release(i)});
   }
   function paint(moving=false){
+    pins.closeMenu();
     revision++;
     clearTimeout(idle);
     if(moving){
@@ -369,11 +497,14 @@ function regionView(view,rooms,local,current,icon,esc,focus=0,saved={}){
   const fingers=new Map();
   let dragged=false;
   surface.onwheel=e=>{
+    if(e.target.closest('.exit-menu'))return;
     e.preventDefault();
     const rect=surface.getBoundingClientRect();
     zoom(Math.exp(-e.deltaY*.0017),e.clientX-rect.left,e.clientY-rect.top,true);
   };
   surface.onpointerdown=e=>{
+    if(e.target.closest('.exit-menu'))return;
+    if(!e.target.closest('.area-exit'))pins.closeMenu();
     if(e.target.closest('.region-tools'))return;
     const target=e.target.closest('button')||surface;
     target.setPointerCapture(e.pointerId);
@@ -394,9 +525,22 @@ function regionView(view,rooms,local,current,icon,esc,focus=0,saved={}){
   };
   surface.onpointerup=surface.onpointercancel=e=>fingers.delete(e.pointerId);
   surface.onclick=e=>{
-    const tool=e.target.closest('button')?.dataset.tool;
-    if(!tool){if(dragged&&e.detail)e.stopPropagation();return}
+    const button=e.target.closest('button'),tool=button?.dataset.tool;
+    if(button?.dataset.landing)return travelRegion(button.dataset.landing.split(',').map(Number));
+    if(!tool){
+      if(dragged&&e.detail)e.stopPropagation();
+      else if(button?.dataset.cross!=null)pins.choose(button);
+      return;
+    }
     if(tool==='Scan')fit();
+    else if(tool==='Exits'){
+      pins.layer.hidden=!pins.layer.hidden;
+      button.setAttribute('aria-pressed',String(!pins.layer.hidden));
+      if(!pins.layer.hidden){
+        pins.paint(layoutZoom);
+        pins.arrange(x,y,width,height);
+      }
+    }
     else if(tool==='Waypoints'){
       const hidden=baseLines.toggleAttribute('hidden');
       litLines.toggleAttribute('hidden',hidden);
@@ -414,7 +558,7 @@ function regionView(view,rooms,local,current,icon,esc,focus=0,saved={}){
   };
   surface.querySelector('[data-tool="Waypoints"]').setAttribute('aria-pressed',String(saved.lines!==false));
   for(const svg of [baseLines,litLines])svg.toggleAttribute('hidden',saved.lines===false);
-  view.camera=()=>({current,focus,landing:saved.landing,lines:!baseLines.hasAttribute('hidden'),
+  view.camera=()=>({current,focus,landing:saved.landing,lines:!baseLines.hasAttribute('hidden'),exits:!pins.layer.hidden,
     ratio:z/min,cx:(width/2-x)/z,cy:(height/2-y)/z});
   fit(saved);
   const resize=new ResizeObserver(()=>{
@@ -425,4 +569,4 @@ function regionView(view,rooms,local,current,icon,esc,focus=0,saved={}){
   });
   resize.observe(surface);
 }
-if(typeof module!=='undefined')module.exports=Object.assign(layoutRegion,{containsTile,roomParts});
+if(typeof module!=='undefined')module.exports=Object.assign(layoutRegion,{containsTile,roomParts,regionExits});
