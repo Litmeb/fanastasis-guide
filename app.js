@@ -32,6 +32,12 @@ const chapter=p=>['生平','过去1','过去2','临终'].findIndex(s=>p.name.end
 const stage=$('#stage'),world=$('#world'),pins=$('#pins'),card=$('article'),list=$('#list'),query=$('#query');
 const mobile=()=>matchMedia('(max-width:800px)').matches;
 const compactSidebar=matchMedia('(max-width:1020px)');
+// Pointer events and DOMRects use viewport pixels; map cameras use layout pixels.
+function mapFrame(surface){
+  const {left,top}=surface.getBoundingClientRect();
+  const scale=surface.currentCSSZoom||Number(getComputedStyle(surface).getPropertyValue('--ui-scale'))||1;
+  return {scale,x:value=>(value-left)/scale,y:value=>(value-top)/scale};
+}
 const esc=s=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
 const icon=n=>`<svg viewBox="0 0 24 24" aria-hidden="true">${glyphs[n]}</svg>`;
 const badge=t=>`<i style="--tone:${types[t][2]}">${icon(types[t][1])}</i>`;
@@ -554,10 +560,10 @@ function focus(p){
 function keepView(p){
   const x=ox+(p.x+.5)*scale,y=oy+(p.y+.5)*scale;
   if(!mobile()&&x<card.offsetWidth+50)card.classList.add('opposite');
-  const r=card.getBoundingClientRect(),s=stage.getBoundingClientRect();
-  if(x>r.left-s.left-24&&x<r.right-s.left+24&&y>r.top-s.top-24&&y<r.bottom-s.top+24){
-    if(mobile())oy+=r.top-s.top-36-y;
-    else ox+=card.classList.contains('opposite')?r.left-s.left-36-x:r.right-s.left+36-x;
+  const left=card.offsetLeft,top=card.offsetTop,right=left+card.offsetWidth,bottom=top+card.offsetHeight;
+  if(x>left-24&&x<right+24&&y>top-24&&y<bottom+24){
+    if(mobile())oy+=top-36-y;
+    else ox+=card.classList.contains('opposite')?left-36-x:right+36-x;
   }
   markers();
 }
@@ -698,7 +704,10 @@ $('#mini').onclick=e=>{
   if(activePart)return load(map.id,partAt(map,x,y)?.part);
   centered(x-.5,y-.5);draw();
 };
-const coords=e=>[e.clientX-stage.getBoundingClientRect().left,e.clientY-stage.getBoundingClientRect().top];
+function coords(e){
+  const frame=mapFrame(stage);
+  return [frame.x(e.clientX),frame.y(e.clientY)];
+}
 stage.addEventListener('wheel',e=>{
   if(!map||e.target.closest('article,#overview'))return;
   e.preventDefault();zoom(Math.exp(-e.deltaY*.0017),...coords(e));

@@ -266,14 +266,11 @@ function exitLayer(surface,exits,icon,esc){
   }
   function arrange(ox,oy,width,height){
     const taken=groups.map(({x,y})=>[x-16,y-16,x+16,y+16]);
-    const surfaceRect=surface.getBoundingClientRect();
-    const tools=surface.querySelector('.region-tools').getBoundingClientRect();
-    taken.push([tools.left-surfaceRect.left-ox,tools.top-surfaceRect.top-oy,width-ox,surfaceRect.height-oy]);
-    for(const el of surface.querySelectorAll('.region-room span,.region-landing')){
+    const frame=mapFrame(surface);
+    for(const el of surface.querySelectorAll('.region-tools,.region-room span,.region-landing')){
       const r=el.getBoundingClientRect();
       if(!r.width)continue;
-      const l=r.left-surfaceRect.left-ox,t=r.top-surfaceRect.top-oy;
-      taken.push([l,t,l+r.width,t+r.height]);
+      taken.push([frame.x(r.left)-ox,frame.y(r.top)-oy,frame.x(r.right)-ox,frame.y(r.bottom)-oy]);
     }
     groups.forEach(({x,y},i)=>{
       const w=sizes[i];
@@ -307,10 +304,10 @@ function exitLayer(surface,exits,icon,esc){
       return `<button class="row" data-landing="${t}">${icon('MoveUpRight')}<strong>${esc(m.area)}<small>${esc(m.name)} #${roomKey(...t)} · 来自 #${room.key} (${p.x}, ${p.y})</small></strong></button>`;
     }).join('');
     menu.hidden=false;menu.scrollTop=0;
-    const rect=button.getBoundingClientRect(),bounds=surface.getBoundingClientRect();
-    const left=rect.left-bounds.left,top=rect.top-bounds.top;
-    menu.style.left=Math.max(8,Math.min(left,bounds.width-menu.offsetWidth-8))+'px';
-    menu.style.top=Math.max(8,top+38+menu.offsetHeight<bounds.height?top+38:top-menu.offsetHeight-8)+'px';
+    const rect=button.getBoundingClientRect(),frame=mapFrame(surface);
+    const left=frame.x(rect.left),top=frame.y(rect.top);
+    menu.style.left=Math.max(8,Math.min(left,surface.clientWidth-menu.offsetWidth-8))+'px';
+    menu.style.top=Math.max(8,top+38+menu.offsetHeight<surface.clientHeight?top+38:top-menu.offsetHeight-8)+'px';
     menu.firstElementChild.focus({preventScroll:true});
   }
   surface.addEventListener('keydown',e=>{
@@ -499,8 +496,8 @@ function regionView(view,rooms,local,current,icon,esc,focus=0,saved={}){
   surface.onwheel=e=>{
     if(e.target.closest('.exit-menu'))return;
     e.preventDefault();
-    const rect=surface.getBoundingClientRect();
-    zoom(Math.exp(-e.deltaY*.0017),e.clientX-rect.left,e.clientY-rect.top,true);
+    const frame=mapFrame(surface);
+    zoom(Math.exp(-e.deltaY*.0017),frame.x(e.clientX),frame.y(e.clientY),true);
   };
   surface.onpointerdown=e=>{
     if(e.target.closest('.exit-menu'))return;
@@ -516,12 +513,11 @@ function regionView(view,rooms,local,current,icon,esc,focus=0,saved={}){
     const dx=e.clientX-old.clientX,dy=e.clientY-old.clientY;
     if(!dragged&&Math.hypot(dx,dy)<4)return;
     dragged=true;fingers.set(e.pointerId,e);
-    const other=[...fingers.values()].find(t=>t!==e);
+    const other=[...fingers.values()].find(t=>t!==e),frame=mapFrame(surface);
     if(other){
       const dist=t=>Math.hypot(t.clientX-other.clientX,t.clientY-other.clientY);
-      const rect=surface.getBoundingClientRect();
-      zoom(dist(e)/Math.max(1,dist(old)),(e.clientX+other.clientX)/2-rect.left,(e.clientY+other.clientY)/2-rect.top,true);
-    }else{x+=dx;y+=dy;paint(true)}
+      zoom(dist(e)/Math.max(1,dist(old)),frame.x((e.clientX+other.clientX)/2),frame.y((e.clientY+other.clientY)/2),true);
+    }else{x+=dx/frame.scale;y+=dy/frame.scale;paint(true)}
   };
   surface.onpointerup=surface.onpointercancel=e=>fingers.delete(e.pointerId);
   surface.onclick=e=>{
