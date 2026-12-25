@@ -11,14 +11,18 @@ const types={
   trap:['陷阱','TriangleAlert','#ff906d'],clue:['线索','ScrollText','#bce6bc'],
   item:['物品与装备','PackageOpen','#efcc8b'],exit:['地图出口','MoveUpRight','#bfd1df'],
   passage:['暗道与跳落','Footprints','#62efd5'],drop:['随机敌群掉落','PackageOpen','#cbb3a3'],
+  monster:['魔物遭遇','Skull','#ff9980'],blood:['血泊回忆','Droplet','#fc8293'],
   spot:['地点','MapPin','#fff']
 };
-const layers=Object.keys(types).slice(0,-1),enabled=new Set(layers.filter(k=>k!=='drop'));
+const layers=Object.keys(types).slice(0,-1),enabled=new Set(layers.filter(k=>!['drop','monster'].includes(k)));
 const all=points;
 const findRoute=navigation(atlas);
 const publicMaps=Object.values(maps).sort((a,b)=>a.order-b.order||a.rank-b.rank);
 const groupBy=(arr,key)=>arr.reduce((o,x)=>{(o[key(x)]??=[]).push(x);return o},{});
 const groups=groupBy(publicMaps,m=>m.group),local=groupBy(all,p=>p.m);
+const beasts=atlas.monsters.map((e,i)=>({...e,n:i+1,places:[]}));
+for(const p of points)if(p.foes)for(const n of Object.keys(p.foes))beasts[n-1].places.push(p);
+const blood=points.filter(p=>p.traces).sort((a,b)=>a.y-b.y||a.x-b.x);
 const areas=[...new Set(publicMaps.map(m=>m.group))];
 const byItem=groupBy(all.filter(p=>p.ref),p=>p.ref),byWho=groupBy(all.filter(p=>p.who),p=>p.who);
 prepareEndings();
@@ -272,15 +276,39 @@ function related(p,ref){
 }
 function searchTerms(p){
   const terms=[p.name,types[p.type][0]];
+  if(p.battles)terms.push('血迹回忆 心灵奏鸣 伊修托尔 BOSS',p.source,p.hint,...p.battles.map(i=>points[i].name));
+  if(p.replay)terms.push('血迹回忆',p.source);
+  if(p.memories)terms.push('BOSS',...p.memories.map(i=>points[i].name));
   if(p.name.includes('傀儡师'))terms.push('术士');
   if(p.name.includes('岩石'))terms.push('石头');
   if(p.name.includes('石像'))terms.push('雕像');
   if(p.type==='warp'||p.hubWarp)terms.push('传送点');
   return terms.join(' ');
 }
+function beastRow(e,subtitle){
+  return `<button class="row" data-beast="${e.n}"><span class="book-num">${String(e.n).padStart(3,'0')}</span><strong>${esc(e.name)}${subtitle?`<small>${esc(subtitle)}</small>`:''}</strong>${icon('ChevronRight')}</button>`;
+}
+function monsterBook(q,back){
+  const test=matches(q),slots=folder==='blood';
+  if(entry){
+    const e=beasts[entry-1];
+    return back('魔物图鉴')+`<div class="row">${badge('monster')}<strong>${e.n} · ${esc(e.name)}</strong><em>HP ${e.hp}</em></div>
+      <p class="book-note">${esc(e.text)}</p>`+section(`遭遇地点 · ${e.places.length}`,e.places.map(p=>row({...p,source:p.foes[e.n]})).join(''));
+  }
+  const tabs=`<div class="book-mode"><button data-book="all" aria-pressed="${!slots}">魔物图鉴 ${beasts.length}</button><button data-book="blood" aria-pressed="${slots}">血泊回忆 ${blood.length}</button></div>`;
+  if(slots){
+    const found=blood.filter(p=>test(normalize(searchTerms(p))));
+    return tabs+`<p class="book-note">伊修托尔 · 栖息处 → 心灵奏鸣之魔法装置 → 心之管理室。左右各有一个顶端单格，其下四行从上往下数。</p>`+
+      (['左','右'].map(side=>rows(side+'侧',found.filter(p=>p.name.startsWith(side)))).join('')||'<p>没有匹配的回忆</p>');
+  }
+  const found=beasts.filter(e=>/^#?\d+$/.test(q)?e.n===Number(q.replace('#','')):test(normalize(e.name)));
+  return tabs+`<p class="book-note">按游戏列表顺序编号。遭遇即计入完成度，击败后解锁详细资料。</p>`+
+    (found.map(e=>beastRow(e,`${e.places.length} 处 · ${maps[e.places[0].m].area}${e.places.some(p=>maps[p.m].group!==maps[e.places[0].m].group)?' 等':''}`)).join('')||'<p>没有匹配的魔物</p>');
+}
 function library(q){
   const test=matches(q),match=s=>test(normalize(s));
   const back=label=>`<button class="row" data-library-back>${icon('ChevronLeft')}${esc(label)}</button>`;
+  if(tab==='monsters')return monsterBook(q,back);
   if(tab==='people'){
     if(entry){
       const places=byWho[entry];
@@ -352,11 +380,11 @@ function results(q){
 function sidebar(){
   const q=normalize(query.value);
   $('#clear').hidden=!filtering();
-  const isLibrary=tab==='people'||tab==='items';
+  const isLibrary=['people','items','monsters'].includes(tab);
   $('#filters').hidden=isLibrary;
   $('#filters').classList.toggle('on',!!(scope.value||kind.value));
   $('#filters').setAttribute('aria-expanded',String(!refine.hidden));
-  query.placeholder=isLibrary?(tab==='people'?'搜索人物…':'搜索物品、装备、分类…'):'搜索地图、人物、物品…';
+  query.placeholder=tab==='monsters'?(folder==='blood'?'搜索排位、头目、地点…':'搜索魔物名称或序号…'):isLibrary?(tab==='people'?'搜索人物…':'搜索物品、装备、分类…'):'搜索地图、人物、物品、魔物…';
   for(const b of document.querySelectorAll('[data-tab]'))b.classList.toggle('active',(!filtering()||isLibrary)&&tab===b.dataset.tab);
   if(isLibrary)list.innerHTML=library(q)||'<p>没有匹配的条目</p>';
   else if(filtering())list.innerHTML=results(q)||'<p>没有匹配的地点或标记</p>';
@@ -593,6 +621,12 @@ function detail(p,keep=false){
   if(p.type==='hidden'&&!p.hint)body+=`<p>${p.face&&!p.except?'面向'+p.face+'方，':''}调查此处的隐藏入口${p.to?'，进入相连地图':'，检查附近墙面或地面'}。</p>`;
   if(p.type==='switch'&&p.action)body+=`<p>${p.face?(p.except?'避开朝'+p.face+'的方向':'面向'+p.face+'方')+'，':''}${esc(p.action)}</p>`;
   if(p.hint)body+=section(p.type==='clue'?'线索':'调查提示',`<p>${esc(p.hint)}</p>`);
+  const replays=p.memories?.map(i=>points[i])||(p.replay?[points[p.replay]]:[]);
+  if(p.traces)body+=rows('战后调查 · 现实世界的血泊',p.traces.map(i=>points[i]));
+  if(p.memories)body+=rows('战后调查 · 现实世界的血泊',replays.flatMap(q=>q.traces.map(i=>points[i])));
+  if(p.battles||p.replay)body+=rows('头目战场',(p.battles||replays[0].battles).map(i=>points[i]));
+  if(replays.length)body+=rows('心之管理室 · 血泊回忆',replays);
+  if(p.foes)body+=section('魔物图鉴',Object.entries(p.foes).map(([n,s])=>beastRow(beasts[n-1],s)).join(''));
   if(storyTags.has(p))body+=storyRelated([p]);
   if(p.walk)body+=`<div class="walk">${p.walk.match(/.{1,5}/g).map(part=>`<span>${[...part].map(d=>({U:'↑',D:'↓',L:'←',R:'→'})[d]).join(' ')}</span>`).join('')}</div>`;
   if(p.type==='trap'&&!p.hint)body+=`<p>${p.activated?'关联机关会启动陷阱。':p.unlock?'先解除对应机关再通过。':'未找到直接关联的解除开关，经过时注意避让。'}</p>`;
@@ -655,6 +689,11 @@ document.addEventListener('click',ev=>{
   else if('point'in d)visit(points[d.point],!!b.closest('.nearby'));
   else if('region'in d)openRegion(+d.region,d.grid==='1',directory.contains(b)?{}:null);
   else if('category'in d)setTab('items',d.category);
+  else if('book'in d)setTab('monsters',d.book);
+  else if('beast'in d){
+    if(!list.contains(b))setTab('monsters');
+    entry=+d.beast;sidebar();list.scrollTop=0;
+  }
   else if('who'in d||'item'in d){
     if(!list.contains(b)||d.item&&tab!=='items'){setTab('items');card.hidden=true}
     else if(d.item&&entry)itemHistory.push(entry);

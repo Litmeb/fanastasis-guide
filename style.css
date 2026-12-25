@@ -38,6 +38,11 @@ input:focus-visible{outline:none}
 nav{margin:10px 22px 0;gap:0;border-bottom:1px solid var(--rule)}
 nav button{color:var(--muted);flex:1;min-height:43px;border-radius:0;font-size:13px;gap:5px}
 nav svg{width:16px;height:16px}
+.book-mode{display:flex;margin:9px 5px;background:#eaf2f0;border-radius:6px;padding:3px}
+.book-mode button{flex:1;font-size:13px;color:var(--muted)}
+.book-mode [aria-pressed=true]{background:white;color:var(--aqua);box-shadow:0 1px 3px #163c4822}
+.book-note{font-size:13px;line-height:1.7;margin:10px;color:var(--muted)}
+.book-num{font:14px Consolas,monospace;color:var(--aqua)}
 #list{overflow:auto;flex:1;padding:5px 13px 17px}
 footer{padding:15px 20px;border-top:1px solid var(--rule);font-size:12px;color:var(--muted)}
 footer a,.right{margin-left:auto}
@@ -160,6 +165,10 @@ nav button.active,.directory-tabs [aria-pressed=true],.index-switch [aria-presse
   .subtitle{font-size:17px;margin:3px 0}
   .pad{gap:2px}
   .region-entry{min-height:66px;padding-block:7px}
+}
+@media(min-width:801px) and (max-width:1150px){
+  .home-nav{gap:14px}
+  .home-nav .start{display:none}
 }
 @media(max-width:1020px){
   .wordmark span{display:none}
